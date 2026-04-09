@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cdcl-use-cases"       
+version = "0.1.0"
+description = "CDCL use cases (AR Forecast ML + common utils)"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["src"]               

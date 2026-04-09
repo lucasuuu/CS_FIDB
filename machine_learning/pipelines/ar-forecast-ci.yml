@@ -1,0 +1,26 @@
+# pipelines/ar-forecast-ci.yml
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+- checkout: self
+  fetchDepth: 1
+
+- task: UsePythonVersion@0
+  inputs:
+    versionSpec: '3.11'
+
+- script: |
+    python -m pip install --upgrade pip
+    python -m pip install -r requirements.txt
+    python -m pip install -e .
+  displayName: Install Python dependencies
+
+- script: |
+    python -m ar_forecast_ml.ar_forecast_ml
+  displayName: Run AR Forecast ML
