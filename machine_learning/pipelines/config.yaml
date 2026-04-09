@@ -1,0 +1,12 @@
+snowflake:
+  account: "hu47790.cn-northwest-1"       # e.g., xy12345.us-east-1
+  host: "hu47790.cn-northwest-1.aws.snowflakecomputing.cn"
+  user: "T_DL_SYSADMIN_Z004ZFZF"
+  role: "DL_SYSADMIN"
+  warehouse: "W_DL_SYSADMIN_P"
+  database: "UC_CS_FIDB_P"
+  schema: "PUBLIC"
+  stage: "@RL_DIGIRADAR.DIGIRADAR_STAGE.TENDOR_FILE"  # fully qualified stage reference
+  # Key-pair authentication (preferred): set private key path and passphrase; omit password
+  private_key_path: "secrets/snowflake_key.p8"    # Use single quotes or escape backslashes
+  private_key_passphrase: '6Z81lzcISrbD5iyEgVvPGTYdXgcKn36ytjfHLQC0xmputI9W05ir9skwsLtaMwKI'         # Encrypted key passphrase

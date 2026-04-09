@@ -1,0 +1,146 @@
+# =========================
+# Python / Bytecode
+# =========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# =========================
+# Virtual Environment
+# =========================
+.venv/
+venv/
+env/
+ENV/
+.ipynb_checkpoints/
+
+# =========================
+# Packaging / Editable install
+# =========================
+*.egg-info/
+.eggs/
+build/
+dist/
+pip-wheel-metadata/
+*.egg
+
+# =========================
+# Secrets / Keys / Local env
+# =========================
+secrets/
+*.pem
+*.key
+*.p8
+.env
+.env.*
+.envrc
+*.bak.secret
+*.enc
+
+# =========================
+# Jupyter / Notebook
+# =========================
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# =========================
+# OS / Editor
+# =========================
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# =========================
+# VS Code
+# =========================
+.vscode/*
+!.vscode/launch.json
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/extensions.json
+
+# =========================
+# Logs / Reports
+# =========================
+logs/
+*.log
+*.gz
+*.out
+*.err
+coverage/
+htmlcov/
+.cache/
+pytest_cache/
+.pytest_cache/
+
+# =========================
+# Data / Artifacts (ML/ETL)
+# =========================
+# —— 模型产物（强烈建议不要入库）——
+model_store/
+*.joblib
+*.pkl
+*.pickle
+*.onnx
+*.h5
+*.pt
+*.tflite
+
+# —— 临时/导出数据 —— 
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.parquet
+*.feather
+*.orc
+*.avro
+*.arrow
+*.jsonl
+
+# —— 中间文件 / 本地缓存 —— 
+data/
+tmp/
+temp/
+.cache/
+.output/
+outputs/
+artifacts/
+checkpoints/
+runs/
+mlruns/
+wandb/
+
+# =========================
+# Azure DevOps / CI
+# =========================
+# Pipeline 本地缓存或下载的工具包
+.azdo/
+.azure-pipelines/
+.npm/
+# Python build caches
+.tox/
+.nox/
+.mypy_cache/
+.dmypy.json
+.pyre/
+.pytype/
+
+# =========================
+# IDE / Project files
+# =========================
+.idea/
+.project
+.settings/
+*.sublime-workspace
+*.sublime-project
+
+# =========================
+# Local tools
+# =========================
+*.swp
+*.swo
+*.tmp
+*.temp
