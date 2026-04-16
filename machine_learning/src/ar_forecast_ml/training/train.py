@@ -79,7 +79,10 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
     aging_cols_raw = getattr(cfg, "aging_columns", [])
     aging_cols_lower = [col.lower() for col in aging_cols_raw]
     
-    drop_cols = ["date", "group_id", "total_lc"] + aging_cols_lower
+    target_cols = getattr(cfg, "target_cols", [])
+    target_cols_lower = [col.lower() for col in target_cols]
+
+    drop_cols = ["date", "group_id"] + aging_cols_lower + target_cols_lower
     X = df.drop(columns=drop_cols, errors="ignore")
     X = X.replace([np.inf, -np.inf], np.nan).fillna(0)
     

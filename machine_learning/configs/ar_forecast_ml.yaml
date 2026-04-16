@@ -21,6 +21,11 @@ aging_columns:
   - BETWEEN_91_120_DAYS
   - OVER_120_DAYS
 
+target_cols:
+  - TOTAL_LC
+  - NEW_AR
+  - AR_CLEARED
+
 window:
   train_start: 2025-01-01
   train_end: auto
@@ -99,6 +104,8 @@ features:
     - IF_EAM
     - IF_CSBP
     - TOTAL_LC
+    - NEW_AR
+    - AR_CLEARED
     - TO_0_DAYS
     - BETWEEN_1_30_DAYS
     - BETWEEN_31_60_DAYS
@@ -131,6 +138,8 @@ features:
     IF_EAM: if_eam
     IF_CSBP: if_csbp
     TOTAL_LC: total_lc
+    NEW_AR: new_ar
+    AR_CLEARED: ar_cleared  
     TO_0_DAYS: to_0_days
     BETWEEN_1_30_DAYS: between_1_30_days
     BETWEEN_31_60_DAYS: between_31_60_days
@@ -140,6 +149,8 @@ features:
 
   agg_map:
     total_lc: sum
+    new_ar: sum
+    ar_cleared: sum  
     to_0_days: sum
     between_1_30_days: sum
     between_31_60_days: sum
