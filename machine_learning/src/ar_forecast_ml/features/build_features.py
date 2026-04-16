@@ -1,4 +1,5 @@
 import pandas as pd
+import re
 from snowflake.snowpark.functions import year, month, dayofweek, col
 
 def build_features(snowpark_df, cfg) -> pd.DataFrame:
@@ -39,11 +40,13 @@ def build_features(snowpark_df, cfg) -> pd.DataFrame:
     # 6) Generate group_id from template
     def render_group_id(row):
         s = group_tpl
-        placeholders = ["company_code", "region", "subregion", "customer_segment", "cs_bp", "sales_group", "province"]
-        for k in placeholders:
-            if "{{" + k + "}}" in s:
-                s = s.replace("{{"+k+"}}", str(row.get(k, "")))
+        variables = re.findall(r'\{\{(\w+)\}\}', s)
+        
+        for var in variables:
+            replacement = str(row.get(var, ""))
+            s = s.replace(f"{{{{{var}}}}}", replacement)
         return s
+
     df["group_id"] = df.apply(render_group_id, axis=1)
 
     # 7) Time-based features

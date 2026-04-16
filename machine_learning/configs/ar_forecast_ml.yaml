@@ -4,7 +4,7 @@ snowflake:
   database: UC_CS_FIDB_P
   schema: MACHINE_LEARNING
   view_name: UC_CS_FIDB_P.MACHINE_LEARNING.ML_AR_DATASET_AGG
-  target_table: T_AR_FORECAST_REGION_NO_CITY_TEST
+  target_table: T_AR_FORECAST_REGION_NO_CITY_AR_TEST
 
 run:
   model_type: rf # lgbm OR rf
@@ -170,12 +170,14 @@ features:
     cs_bp: last
 
   group_cols:
-    - company_code
     - region
     - subregion
     - customer_segment
+    - biz_type
+    - cs_bp
+    - kam_group
     - date
-  group_id_template: "{{company_code}}|{{region}}|{{subregion}}|{{customer_segment}}"
+  group_id_template: "{{region}}|{{subregion}}|{{customer_segment}}|{{biz_type}}|{{cs_bp}}|{{kam_group}}"
 
   time_parts:
     year: true

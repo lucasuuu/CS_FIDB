@@ -200,14 +200,18 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
             }
             
             # Add debug information
-            if "company_code" in last.index:
-                record["company_code"] = last.get("company_code")
             if "region" in last.index:
                 record["region"] = last.get("region")
             if "subregion" in last.index:
                 record["subregion"] = last.get("subregion")
             if "customer_segment" in last.index:
                 record["customer_segment"] = last.get("customer_segment")
+            if "biz_type" in last.index:
+                record["biz_type"] = last.get("biz_type")
+            if "cs_bp" in last.index:
+                record["cs_bp"] = last.get("cs_bp")
+            if "kam_group" in last.index:
+                record["kam_group"] = last.get("kam_group")
             
             records.append(record)
             
