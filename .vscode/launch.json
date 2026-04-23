@@ -6,10 +6,10 @@
       "type": "python",
       "request": "launch",
       "module": "ar_forecast_ml.cli",
-      "cwd": "${workspaceFolder}",
+      "cwd": "${workspaceFolder}/machine_learning",
       "console": "integratedTerminal",
       "env": {
-        "PYTHONPATH": "${workspaceFolder}/src"
+        "PYTHONPATH": "${workspaceFolder}/machine_learning/src"
       }
     }
   ]

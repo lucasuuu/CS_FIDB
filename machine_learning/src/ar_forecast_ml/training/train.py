@@ -7,6 +7,7 @@ from lightgbm import LGBMRegressor
 from sklearn.preprocessing import LabelEncoder
 from sklearn.model_selection import cross_val_score
 from sklearn.linear_model import Ridge
+from sklearn.multioutput import MultiOutputRegressor
 import category_encoders as ce
 import warnings
 warnings.filterwarnings('ignore')
@@ -86,7 +87,7 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
     X = df.drop(columns=drop_cols, errors="ignore")
     X = X.replace([np.inf, -np.inf], np.nan).fillna(0)
     
-    y = df["total_lc"].fillna(0).clip(lower=0)
+    y = df[target_cols_lower].fillna(0).clip(lower=0)
     y_log = np.log1p(y)
     
     # 3) Get categorical features configuration
@@ -111,7 +112,9 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
         'categorical_features': use_cat,
         'feature_cols': None,
         'smoothing': None,
-        'smoothing_search_results': None
+        'smoothing_search_results': None,
+        'target_cols': target_cols_lower,
+        'is_multi_output': True,
     }
     
     if use_cat:
@@ -130,6 +133,7 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
         
         if use_param_search:
             # Automatically find best smoothing
+            sample_target = target_cols_lower[0]
             print("\n🔍 Entering auto search mode...")
             print("\n🔍 use_param_search=True: Automatically finding best smoothing value...")
             
@@ -137,7 +141,7 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
             train_size = min(50000, len(train_indices))
             sample_indices = np.random.choice(train_indices, train_size, replace=False)
             X_sample = X.loc[sample_indices]
-            y_sample = y_log.loc[sample_indices]
+            y_sample = y_log[sample_target].loc[sample_indices]
             
             best_smoothing, search_results = find_best_smoothing(
                 X_sample, y_sample, use_cat
@@ -158,8 +162,9 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
             handle_missing='value'
         )
         
+        encoder_target = target_cols_lower[0]
         print(f"\n🔄 Applying target encoding...")
-        X_cat_encoded = target_encoder.fit_transform(X[use_cat], y_log)
+        X_cat_encoded = target_encoder.fit_transform(X[use_cat], y_log[encoder_target])
         
         X = X.drop(columns=use_cat)
         X = pd.concat([X, X_cat_encoded], axis=1)
@@ -206,11 +211,11 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
     print(f"\n🤖 Building model: {mt}")
     
     if mt == "lgbm":
-        model = LGBMRegressor(**dict(cfg.model_params))
+        base_model  = LGBMRegressor(**cfg.model_params)
+        model = MultiOutputRegressor(base_model, n_jobs=-1)
     elif mt == "rf":
-        model = RandomForestRegressor(**dict(cfg.model_params))
-    elif mt == "hgb":
-        model = HistGradientBoostingRegressor(**dict(cfg.model_params))
+        base_model = RandomForestRegressor(**cfg.model_params)
+        model = MultiOutputRegressor(base_model, n_jobs=-1)
     else:
         raise ValueError(f"Unsupported model_type: {cfg.model_type}")
     

@@ -2,10 +2,17 @@
 from datetime import timedelta
 import numpy as np
 import pandas as pd
+from common.connect import get_snowpark_session
+
+
+def _is_token_expired_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "390114" in msg or "authentication token has expired" in msg
 
 def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, cfg):
     """
     Generate daily recursive forecasts and append results to Snowflake.
+    Supports MultiOutputRegressor for multi-target prediction (total_lc, new_ar, ar_cleared)
     """
 
     fc_start = cfg.forecast_start
@@ -30,15 +37,25 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
     target_encoder = feature_metadata.get('target_encoder')
     cat_features = feature_metadata.get('categorical_features', [])
     expected_feature_cols = feature_metadata['feature_cols']
+    target_cols = feature_metadata.get('target_cols', feature_metadata.get('taget_cols', ['total_lc']))  # 获取目标列，兼容旧 metadata
+    is_multi_output = feature_metadata.get('is_multi_output', False)  # 是否多输出
     
     # If list format (backward compatibility), convert to metadata format
     if isinstance(feature_metadata, list):
         expected_feature_cols = feature_metadata
         target_encoder = None
         cat_features = []
+        target_cols = ['total_lc']
+        is_multi_output = False
+    
+    from sklearn.multioutput import MultiOutputRegressor
+    is_multioutput_regressor = isinstance(model, MultiOutputRegressor)
     
     print(f"🔧 Using target encoder: {target_encoder is not None}")
     print(f"📊 Expected features: {len(expected_feature_cols)}")
+    print(f"🎯 Target columns: {target_cols}")
+    print(f"🎯 MultiOutputRegressor: {is_multioutput_regressor}")
+    print(f"🎯 Multi-output mode: {is_multi_output}")
     if cat_features:
         print(f"📋 Categorical features to encode: {cat_features}")
     
@@ -79,9 +96,14 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
     print(f"📆 Generating {len(future_days)} forecast days")
     
     records = []
+    total_groups = hist_df[gkey].nunique()
+    print(f"📊 Total groups to process: {total_groups}")
     
     # Iterate through each group for prediction
-    for gid, g in hist_df.groupby(gkey):
+    for group_idx, (gid, g) in enumerate(hist_df.groupby(gkey)):
+        if group_idx % 100 == 0:
+            print(f"   Processing group {group_idx}/{total_groups}")
+        
         g = g.sort_values("date")
         last = g.iloc[-1]
         
@@ -93,15 +115,20 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
             else:
                 cat_values[cat_col] = 'missing'
         
-        # Initialize historical values
-        lc_hist = list(g["total_lc"].tail(14))
+        # Initialize historical values for all targets
+        hist_dict = {}
+        for target in target_cols:
+            if target in g.columns:
+                hist_dict[target] = list(g[target].tail(14))
+            else:
+                hist_dict[target] = [0] * 14
         
-        # Calculate aging distribution
-        if has_aging_data:
-            recent_g = g.tail(90)  # Increased to 90 days for more stability
+        # Calculate aging distribution (based on total_lc)
+        if has_aging_data and 'total_lc' in g.columns:
+            recent_g = g.tail(90)
             total_lc_sum = recent_g["total_lc"].sum()
             
-            if total_lc_sum > 0 and len(recent_g) >= 30:  # Ensure sufficient data
+            if total_lc_sum > 0 and len(recent_g) >= 30:
                 aging_pcts = {}
                 for col in aging_cols:
                     aging_pcts[col] = recent_g[col].sum() / total_lc_sum
@@ -140,15 +167,19 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
                 "if_kam": last.get("if_kam", 0),
                 "if_eam": last.get("if_eam", 0),
                 "if_csbp": last.get("if_csbp", 0),
-                "lc_lag_1": lc_hist[-1] if len(lc_hist) >= 1 else 0,
-                "lc_lag_2": safe_idx(lc_hist, -2),
-                "lc_lag_3": safe_idx(lc_hist, -3),
-                "lc_lag_7": safe_idx(lc_hist, -7),
-                "lc_lag_14": safe_idx(lc_hist, -14),
-                "lc_roll_3": safe_mean(lc_hist, 3),
-                "lc_roll_7": safe_mean(lc_hist, 7),
-                "lc_roll_14": safe_mean(lc_hist, 14),
             }
+            
+            # Add lag and rolling features for each target
+            for target in target_cols:
+                hist = hist_dict[target]
+                row_features[f"{target}_lag_1"] = safe_idx(hist, -1)
+                row_features[f"{target}_lag_2"] = safe_idx(hist, -2)
+                row_features[f"{target}_lag_3"] = safe_idx(hist, -3)
+                row_features[f"{target}_lag_7"] = safe_idx(hist, -7)
+                row_features[f"{target}_lag_14"] = safe_idx(hist, -14)
+                row_features[f"{target}_roll_3"] = safe_mean(hist, 3)
+                row_features[f"{target}_roll_7"] = safe_mean(hist, 7)
+                row_features[f"{target}_roll_14"] = safe_mean(hist, 14)
             
             # Key: Use target encoder to transform categorical features
             if target_encoder is not None and cat_features:
@@ -177,20 +208,45 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
                     X[col] = 0
             X = X[expected_feature_cols]
             
-            # Predict
-            pred_log = float(model.predict(X)[0])
-            pred = float(np.expm1(pred_log))
+            # ========== PREDICTION (Multi-output support) ==========
+            pred_result = model.predict(X)
             
-            # Aging breakdown
+            # Check if it's multi-output (has 2D shape with multiple columns)
+            if len(pred_result.shape) > 1 and pred_result.shape[1] > 1:
+                # Multi-output mode: returns array of shape (1, n_targets)
+                pred_log = pred_result[0]  # shape: (n_targets,)
+                
+                # Map predictions to target columns
+                predictions = {}
+                for i, target in enumerate(target_cols):
+                    pred_value = float(np.expm1(pred_log[i]))
+                    predictions[target] = max(0, pred_value)  # Ensure non-negative
+            else:
+                # Single-output mode (backward compatibility)
+                pred_log = float(pred_result[0])
+                predictions = {'total_lc': float(np.expm1(pred_log))}
+                # Initialize other targets to 0 if not present
+                for target in target_cols:
+                    if target not in predictions:
+                        predictions[target] = 0
+            
+            # Extract individual predictions
+            pred_total_lc = predictions.get('total_lc', 0)
+            pred_new_ar = predictions.get('new_ar', 0)
+            pred_ar_cleared = predictions.get('ar_cleared', 0)
+            
+            # Aging breakdown (based on total_lc)
             aging_values = {}
             for col in aging_cols:
-                aging_values[col] = pred * aging_pcts.get(col, 0)
+                aging_values[col] = pred_total_lc * aging_pcts.get(col, 0)
             
             # Save record
             record = {
                 "date": d.date(),
                 gkey: gid,
-                "pred_total_lc": pred,
+                "pred_total_lc": pred_total_lc,
+                "pred_new_ar": pred_new_ar,
+                "pred_ar_cleared": pred_ar_cleared,
                 "pred_to_0_days": aging_values.get('to_0_days', 0),
                 "pred_between_1_30_days": aging_values.get('between_1_30_days', 0),
                 "pred_between_31_60_days": aging_values.get('between_31_60_days', 0),
@@ -199,7 +255,7 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
                 "pred_over_120_days": aging_values.get('over_120_days', 0),
             }
             
-            # Add debug information
+            # Add debug information (individual group columns)
             if "region" in last.index:
                 record["region"] = last.get("region")
             if "subregion" in last.index:
@@ -215,9 +271,10 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
             
             records.append(record)
             
-            # Update history
-            lc_hist.append(pred)
-            lc_hist = lc_hist[-14:]
+            # Update history for all targets
+            for target in target_cols:
+                hist_dict[target].append(predictions.get(target, 0))
+                hist_dict[target] = hist_dict[target][-14:]
     
     # Create output
     out_df = pd.DataFrame(records)
@@ -230,15 +287,45 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
         print(f"   pred_total_lc: min={out_df['pred_total_lc'].min():.2f}, "
               f"mean={out_df['pred_total_lc'].mean():.2f}, "
               f"max={out_df['pred_total_lc'].max():.2f}")
+        if 'pred_new_ar' in out_df.columns:
+            print(f"   pred_new_ar: min={out_df['pred_new_ar'].min():.2f}, "
+                  f"mean={out_df['pred_new_ar'].mean():.2f}, "
+                  f"max={out_df['pred_new_ar'].max():.2f}")
+        if 'pred_ar_cleared' in out_df.columns:
+            print(f"   pred_ar_cleared: min={out_df['pred_ar_cleared'].min():.2f}, "
+                  f"mean={out_df['pred_ar_cleared'].mean():.2f}, "
+                  f"max={out_df['pred_ar_cleared'].max():.2f}")
     
     # Write to Snowflake
     print(f"\n💾 Writing {len(out_df)} rows to Snowflake...")
-    session.write_pandas(
-        out_df,
-        table_name=table_name,
-        database=database,
-        schema=schema,
-        auto_create_table=True,
-        overwrite=False
-    )
-    print("✅ Forecast completed!")
+    try:
+        session.write_pandas(
+            out_df,
+            table_name=table_name,
+            database=database,
+            schema=schema,
+            auto_create_table=True,
+            overwrite=False,
+        )
+        print("✅ Forecast completed!")
+    except Exception as e:
+        if not _is_token_expired_error(e):
+            raise
+
+        print("⚠️ Snowflake token expired during write, reconnecting and retrying once...")
+        retry_session = get_snowpark_session()
+        try:
+            retry_session.write_pandas(
+                out_df,
+                table_name=table_name,
+                database=database,
+                schema=schema,
+                auto_create_table=True,
+                overwrite=False,
+            )
+            print("✅ Forecast completed after re-authentication retry!")
+        finally:
+            try:
+                retry_session.close()
+            except Exception as close_err:
+                print(f"⚠️ Retry session close warning: {close_err}")

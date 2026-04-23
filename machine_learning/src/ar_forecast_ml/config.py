@@ -38,6 +38,7 @@ class ForecastConfig:
     features: Dict[str, Any]
     
     aging_columns: List[str]
+    target_cols: List[str]
 
 
 def _to_date(v: Any) -> date:
@@ -145,6 +146,7 @@ def load_config(path: str = "configs/ar_forecast_ml.yaml") -> ForecastConfig:
     categorical_features = raw.get("categorical_features", []) or []
     features = raw.get("features", {}) or {}
     aging_columns = raw.get("aging_columns", [])
+    target_cols = raw.get("target_cols", [])
     
     # ========== Create configuration object ==========
     return ForecastConfig(
@@ -165,6 +167,7 @@ def load_config(path: str = "configs/ar_forecast_ml.yaml") -> ForecastConfig:
         categorical_features=categorical_features,
         features=features,
         aging_columns=aging_columns,
+        target_cols=target_cols
     )
 
 

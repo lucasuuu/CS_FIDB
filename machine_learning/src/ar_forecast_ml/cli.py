@@ -52,8 +52,11 @@ def main():
         
     finally:
         if session:
-            session.close()
-            print("Snowpark session closed.")
+            try:
+                session.close()
+                print("Snowpark session closed.")
+            except Exception as e:
+                print(f"[Warning] Failed to close Snowpark session: {e}")
 
 if __name__ == "__main__":
     main()
