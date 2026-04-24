@@ -4,7 +4,7 @@ snowflake:
   database: UC_CS_FIDB_P
   schema: MACHINE_LEARNING
   view_name: UC_CS_FIDB_P.MACHINE_LEARNING.ML_AR_DATASET_AGG_MOVEMENT
-  target_table: T_AR_FORECAST_REGION_NO_CITY_AR_0420
+  target_table: T_AR_FORECAST_REGION_NO_CITY_AR_0424
 
 run:
   model_type: rf # lgbm OR rf
