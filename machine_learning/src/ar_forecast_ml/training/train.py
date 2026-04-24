@@ -119,64 +119,58 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[object, Dict[str, Any]]:
     
     if use_cat:
         print(f"\n📊 Found {len(use_cat)} categorical features: {use_cat}")
-        
-        # Get use_param_search value and ensure boolean type
+
         use_param_search = getattr(cfg, 'use_param_search', False)
-        
-        # Convert to boolean if it's a string from YAML
         if isinstance(use_param_search, str):
             use_param_search = use_param_search.lower() == 'true'
-        
-        # Debug output
-        print(f"   use_param_search raw value: {getattr(cfg, 'use_param_search', 'NOT SET')}")
-        print(f"   use_param_search converted: {use_param_search}")
-        
+
+        print(f"   use_param_search: {use_param_search}")
+
+        # Only use training rows to fit encoder (avoid data leakage)
+        X_train_for_enc = X.loc[mask]
+        y_train_for_enc = y_log.loc[mask]
+
         if use_param_search:
-            # Automatically find best smoothing
             sample_target = target_cols_lower[0]
-            print("\n🔍 Entering auto search mode...")
             print("\n🔍 use_param_search=True: Automatically finding best smoothing value...")
-            
-            train_indices = X.loc[mask].index
-            train_size = min(50000, len(train_indices))
-            sample_indices = np.random.choice(train_indices, train_size, replace=False)
-            X_sample = X.loc[sample_indices]
-            y_sample = y_log[sample_target].loc[sample_indices]
-            
-            best_smoothing, search_results = find_best_smoothing(
-                X_sample, y_sample, use_cat
-            )
+
+            train_size = min(50000, len(X_train_for_enc))
+            sample_indices = np.random.choice(X_train_for_enc.index, train_size, replace=False)
+            X_sample = X_train_for_enc.loc[sample_indices]
+            y_sample = y_train_for_enc[sample_target].loc[sample_indices]
+
+            best_smoothing, search_results = find_best_smoothing(X_sample, y_sample, use_cat)
             feature_metadata['smoothing'] = best_smoothing
             feature_metadata['smoothing_search_results'] = search_results
         else:
-            # Use fixed smoothing value
             best_smoothing = getattr(cfg, 'target_encoding_smoothing', 10)
             print(f"\n📌 use_param_search=False: Using fixed smoothing value = {best_smoothing}")
             feature_metadata['smoothing'] = best_smoothing
-        
-        # Create target encoder
+
         target_encoder = ce.TargetEncoder(
             cols=use_cat,
             smoothing=best_smoothing,
             handle_unknown='value',
             handle_missing='value'
         )
-        
+
         encoder_target = target_cols_lower[0]
-        print(f"\n🔄 Applying target encoding...")
-        X_cat_encoded = target_encoder.fit_transform(X[use_cat], y_log[encoder_target])
-        
+        print(f"\n🔄 Applying target encoding (fit on training window only)...")
+        # Fit only on training data, then transform all data
+        target_encoder.fit(X_train_for_enc[use_cat], y_train_for_enc[encoder_target])
+        X_cat_encoded = target_encoder.transform(X[use_cat])
+
         X = X.drop(columns=use_cat)
         X = pd.concat([X, X_cat_encoded], axis=1)
-        
+
         feature_metadata['target_encoder'] = target_encoder
-        
+
         print(f"✅ Target encoding completed, feature dimension: {X.shape}")
         print(f"   Added {len(use_cat)} encoded columns")
     
     # 6) Filter training data
-    X_train = X.loc[mask]
-    y_train = y_log.loc[mask]
+    X_train = X.loc[mask].copy()
+    y_train = y_log.loc[mask].copy()
     
     # 7) Final validation and cleaning
     remaining_object = X_train.select_dtypes(include=['object', 'category']).columns.tolist()
