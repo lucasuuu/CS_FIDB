@@ -7,11 +7,15 @@ snowflake:
   target_table: T_AR_FORECAST_REGION_NO_CITY_AR_0424
 
 run:
-  model_type: rf # lgbm OR rf
   use_saved_model: null  # null OR Date string like "2026-04-08"
   use_param_search: true
   target_encoding_smoothing: 10
   model_store: model_store/ar_forecast_ml
+  # Per-target model type: each target trains its own model
+  target_model_types:
+    total_lc: rf
+    new_ar: lgbm
+    ar_cleared: lgbm
 
 aging_columns:
   - TO_0_DAYS

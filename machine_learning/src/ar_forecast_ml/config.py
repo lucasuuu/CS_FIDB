@@ -14,29 +14,29 @@ class ForecastConfig:
     schema: str
     view_name: str
     target_table: str
-    
+
     # Run options
-    model_type: str
-    use_saved_model: Optional[str] 
+    use_saved_model: Optional[str]
     use_param_search: bool
     target_encoding_smoothing: int
     model_store: Path
-    
+    target_model_types: Dict[str, str]   # e.g. {"total_lc": "rf", "new_ar": "lgbm"}
+
     # Windows
     train_start: date
     train_end: date
     forecast_start: date
     forecast_end: date
-    
-    # Model params
-    model_params: Dict[str, Any]
-    
+
+    # Model params per model type
+    model_params_by_type: Dict[str, Dict[str, Any]]
+
     # categorical_features
     categorical_features: List[str]
-    
+
     # features
     features: Dict[str, Any]
-    
+
     aging_columns: List[str]
     target_cols: List[str]
 
@@ -108,17 +108,17 @@ def load_config(path: str = "configs/ar_forecast_ml.yaml") -> ForecastConfig:
         print(f"⚠️ Warning: Training end {tr_end} is after or equal to forecast start {fc_start}")
     
     # ========== Model parameters ==========
-    model_type: str = run["model_type"]
     mp_all = raw.get("model_params", {}) or {}
     mp_default = mp_all.get("default", {}) or {}
-    
-    if model_type not in mp_all and not mp_default:
-        raise KeyError(
-            f"model_params for '{model_type}' not found. "
-            f"Available keys: {list(mp_all.keys())}"
-        )
-    
-    selected_params = _merge(mp_default, mp_all.get(model_type, {}))
+
+    # Build per-type params dict
+    target_model_types = run.get("target_model_types", {})
+    if not target_model_types:
+        raise KeyError("run.target_model_types is required in config (e.g. total_lc: rf, new_ar: lgbm)")
+
+    model_params_by_type: Dict[str, Dict[str, Any]] = {}
+    for mt in set(target_model_types.values()):
+        model_params_by_type[mt] = _merge(mp_default, mp_all.get(mt, {}))
     
     # ========== Target encoding parameters ==========
     # use_saved_model: None or date string
@@ -154,16 +154,16 @@ def load_config(path: str = "configs/ar_forecast_ml.yaml") -> ForecastConfig:
         schema=snow["schema"],
         view_name=snow["view_name"],
         target_table=snow["target_table"],
-        model_type=model_type,
         use_saved_model=use_saved_model,
         use_param_search=use_param_search,
         target_encoding_smoothing=target_encoding_smoothing,
         model_store=Path(run["model_store"]),
+        target_model_types=target_model_types,
         train_start=tr_start,
         train_end=tr_end,
         forecast_start=fc_start,
         forecast_end=fc_end,
-        model_params=selected_params,
+        model_params_by_type=model_params_by_type,
         categorical_features=categorical_features,
         features=features,
         aging_columns=aging_columns,
@@ -178,7 +178,7 @@ def print_config(cfg: ForecastConfig) -> None:
     print("="*60)
     print(f"Snowflake: {cfg.database}.{cfg.schema}.{cfg.view_name}")
     print(f"Target Table: {cfg.database}.{cfg.schema}.{cfg.target_table}")
-    print(f"Model Type: {cfg.model_type}")
+    print(f"Target Model Types: {cfg.target_model_types}")
     print(f"Use Saved Model: {cfg.use_saved_model}")
     print(f"Use Param Search: {cfg.use_param_search}")
     print(f"Target Encoding Smoothing: {cfg.target_encoding_smoothing}")
@@ -186,5 +186,5 @@ def print_config(cfg: ForecastConfig) -> None:
     print(f"Training Window: {cfg.train_start} ~ {cfg.train_end}")
     print(f"Forecast Window: {cfg.forecast_start} ~ {cfg.forecast_end}")
     print(f"Categorical Features: {len(cfg.categorical_features)}")
-    print(f"Model Params: {cfg.model_params}")
+    print(f"Model Params: {cfg.model_params_by_type}")
     print("="*60 + "\n")

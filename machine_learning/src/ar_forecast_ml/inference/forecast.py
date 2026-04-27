@@ -11,17 +11,15 @@ def _is_token_expired_error(exc: Exception) -> bool:
     return "390114" in msg or "authentication token has expired" in msg
 
 
-def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, cfg):
+def forecast_and_write(session, models: dict, hist_df: pd.DataFrame, feature_metadata, cfg):
     """
-    Generate daily recursive forecasts and append results to Snowflake.
-    Predictions are batched across all groups per day for performance.
+    Generate daily recursive forecasts using per-target models.
     """
     fc_start = cfg.forecast_start
     fc_end = cfg.forecast_end
     database = cfg.database
     schema = cfg.schema
     table_name = cfg.target_table
-    model_type = cfg.model_type
 
     def safe_mean(lst, n):
         return (sum(lst[-n:]) / len(lst[-n:])) if len(lst) >= n else (sum(lst) / len(lst) if lst else 0)
@@ -38,20 +36,12 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
     target_encoder = feature_metadata.get('target_encoder')
     cat_features = feature_metadata.get('categorical_features', [])
     expected_feature_cols = feature_metadata['feature_cols']
-    target_cols = feature_metadata.get('target_cols', feature_metadata.get('taget_cols', ['total_lc']))
-    is_multi_output = feature_metadata.get('is_multi_output', False)
-
-    if isinstance(feature_metadata, list):
-        expected_feature_cols = feature_metadata
-        target_encoder = None
-        cat_features = []
-        target_cols = ['total_lc']
-        is_multi_output = False
+    target_cols = feature_metadata.get('target_cols', ['total_lc'])
 
     print(f"🔧 Using target encoder: {target_encoder is not None}")
     print(f"📊 Expected features: {len(expected_feature_cols)}")
     print(f"🎯 Target columns: {target_cols}")
-    print(f"🎯 Multi-output mode: {is_multi_output}")
+    print(f"🤖 Per-target models: { {t: type(m).__name__ for t, m in models.items()} }")
     if cat_features:
         print(f"📋 Categorical features to encode: {cat_features}")
 
@@ -190,23 +180,17 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
             row.update(info['encoded_cats'])
             rows.append(row)
 
-        # Batch predict for all groups at once
+        # Batch predict per target using its own model
         X_batch = pd.DataFrame(rows).reindex(columns=expected_feature_cols, fill_value=0).astype(float)
-        preds_batch = model.predict(X_batch)
+        preds_by_target = {
+            target: np.expm1(models[target].predict(X_batch)).clip(min=0)
+            for target in target_cols
+        }
 
         for i, gid in enumerate(group_ids):
             info = group_data[gid]
 
-            if len(preds_batch.shape) > 1 and preds_batch.shape[1] > 1:
-                predictions = {
-                    target: max(0.0, float(np.expm1(preds_batch[i, j])))
-                    for j, target in enumerate(target_cols)
-                }
-            else:
-                predictions = {'total_lc': max(0.0, float(np.expm1(preds_batch[i])))}
-                for target in target_cols:
-                    if target not in predictions:
-                        predictions[target] = 0.0
+            predictions = {target: float(preds_by_target[target][i]) for target in target_cols}
 
             pred_total_lc   = predictions.get('total_lc', 0)
             pred_new_ar     = predictions.get('new_ar', 0)
@@ -237,7 +221,7 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
     # ── Build output DataFrame ─────────────────────────────────────────────
     out_df = pd.DataFrame(records)
     out_df["forecast_date"] = fc_start
-    out_df["model_type"] = str(model_type)
+    out_df["model_type"] = str(cfg.target_model_types)
 
     print(f"\n📊 Forecast Summary:")
     print(f"   Total records: {len(out_df)}")
