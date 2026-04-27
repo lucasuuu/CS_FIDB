@@ -61,7 +61,13 @@ def _build_model(model_type: str, params: Dict[str, Any]):
         raise ValueError(f"Unsupported model_type: {model_type}")
 
 
-def train_model(df: pd.DataFrame, cfg) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def train_model(
+    df: pd.DataFrame,
+    cfg,
+    target_cols_override: List[str] = None,
+    categorical_features_override: List[str] = None,
+    target_model_types_override: Dict[str, str] = None,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Train one model per target column.
 
@@ -70,6 +76,10 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         feature_metadata: shared metadata (encoder, feature cols, etc.)
     """
     print(f"Training window: {cfg.train_start} ~ {cfg.train_end}")
+
+    target_cols_lower = [c.lower() for c in (target_cols_override or getattr(cfg, "target_cols", []))]
+    cat_cols_from_cfg = categorical_features_override if categorical_features_override is not None else (cfg.categorical_features or [])
+    target_model_types = target_model_types_override or cfg.target_model_types
 
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
@@ -82,7 +92,6 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         raise ValueError(f"No rows in training window {cfg.train_start} ~ {cfg.train_end}.")
 
     aging_cols_lower = [c.lower() for c in getattr(cfg, "aging_columns", [])]
-    target_cols_lower = [c.lower() for c in getattr(cfg, "target_cols", [])]
 
     drop_cols = ["date", "group_id"] + aging_cols_lower + target_cols_lower
     X = df.drop(columns=drop_cols, errors="ignore")
@@ -92,7 +101,6 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     y_log = np.log1p(y)
 
     # ── Encode non-categorical object columns ──────────────────────────────
-    cat_cols_from_cfg = cfg.categorical_features or []
     all_object_cols = X.select_dtypes(include=['object', 'category']).columns.tolist()
     non_cat_object_cols = [c for c in all_object_cols if c not in cat_cols_from_cfg]
     for col in non_cat_object_cols:
@@ -109,7 +117,7 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         'smoothing': None,
         'smoothing_search_results': None,
         'target_cols': target_cols_lower,
-        'target_model_types': cfg.target_model_types,
+        'target_model_types': target_model_types,
     }
 
     if use_cat:
@@ -163,7 +171,6 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     print(f"\n📊 Train shape: {X_train.shape}, features: {len(feature_cols)}")
 
     # ── Train one model per target with target-specific features ─────────
-    target_model_types = cfg.target_model_types
     models: Dict[str, Any] = {}
     per_target_feature_cols: Dict[str, list] = {}
 

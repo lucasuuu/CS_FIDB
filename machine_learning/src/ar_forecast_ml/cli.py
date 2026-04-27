@@ -3,7 +3,7 @@ import sys
 from common.connect import get_snowpark_session
 from .config import load_config
 from common.dataloaders import load_view
-from .features.build_features import build_features
+from .features.build_features import build_features, build_features_coarse
 from .training.train import train_model
 from .models.persistence import save_model_and_features, load_model_and_features
 from .inference.forecast import forecast_and_write
@@ -22,29 +22,71 @@ def main():
 
     session = get_snowpark_session()
     try:
-        df = build_features(load_view(session, cfg.view_name), cfg)
+        raw_view = load_view(session, cfg.view_name)
+
+        # ── Fine-grain pipeline (total_lc) ─────────────────────────────────
+        df = build_features(raw_view, cfg)
 
         use_saved = cfg.use_saved_model
 
         if use_saved is not None:
-            print(f"[Info] Using saved models from: {use_saved}")
+            print(f"[Info] Loading fine-grain models from: {use_saved}")
             try:
                 models, feature_metadata = load_model_and_features(
-                    cfg.model_store,
-                    cfg.target_model_types,
-                    version=use_saved
+                    cfg.model_store, cfg.target_model_types, version=use_saved
                 )
             except FileNotFoundError as e:
                 print(f"[Warning] {e}")
-                print("[Info] Training new models instead...")
+                print("[Info] Training new fine-grain models instead...")
                 models, feature_metadata = train_model(df, cfg)
                 save_model_and_features(models, feature_metadata, cfg.model_store, cfg.target_model_types)
         else:
-            print("[Info] Training new models...")
+            print("[Info] Training fine-grain models...")
             models, feature_metadata = train_model(df, cfg)
             save_model_and_features(models, feature_metadata, cfg.model_store, cfg.target_model_types)
 
-        forecast_and_write(session, models, df, feature_metadata, cfg)
+        # ── Coarse pipeline (new_ar / ar_cleared at region+subregion) ──────
+        coarse_df = build_features_coarse(raw_view, cfg)
+
+        if use_saved is not None:
+            print(f"[Info] Loading coarse models from: {use_saved}")
+            try:
+                coarse_models, coarse_feature_metadata = load_model_and_features(
+                    cfg.coarse_model_store, cfg.coarse_target_model_types, version=use_saved
+                )
+            except FileNotFoundError as e:
+                print(f"[Warning] {e}")
+                print("[Info] Training new coarse models instead...")
+                coarse_models, coarse_feature_metadata = train_model(
+                    coarse_df, cfg,
+                    target_cols_override=cfg.coarse_target_cols,
+                    categorical_features_override=cfg.coarse_categorical_features,
+                    target_model_types_override=cfg.coarse_target_model_types,
+                )
+                save_model_and_features(
+                    coarse_models, coarse_feature_metadata,
+                    cfg.coarse_model_store, cfg.coarse_target_model_types
+                )
+        else:
+            print("[Info] Training coarse models...")
+            coarse_models, coarse_feature_metadata = train_model(
+                coarse_df, cfg,
+                target_cols_override=cfg.coarse_target_cols,
+                categorical_features_override=cfg.coarse_categorical_features,
+                target_model_types_override=cfg.coarse_target_model_types,
+            )
+            save_model_and_features(
+                coarse_models, coarse_feature_metadata,
+                cfg.coarse_model_store, cfg.coarse_target_model_types
+            )
+
+        # ── Forecast + write ───────────────────────────────────────────────
+        forecast_and_write(
+            session,
+            models, df, feature_metadata,
+            coarse_models, coarse_df, coarse_feature_metadata,
+            cfg,
+        )
 
         print("Forecast completed.")
 
@@ -58,3 +100,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

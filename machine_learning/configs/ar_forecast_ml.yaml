@@ -11,11 +11,8 @@ run:
   use_param_search: true
   target_encoding_smoothing: 10
   model_store: model_store/ar_forecast_ml
-  # Per-target model type: each target trains its own model
   target_model_types:
     total_lc: rf
-    new_ar: lgbm
-    ar_cleared: lgbm
 
 aging_columns:
   - TO_0_DAYS
@@ -27,8 +24,23 @@ aging_columns:
 
 target_cols:
   - TOTAL_LC
-  - NEW_AR
-  - AR_CLEARED
+
+coarse:
+  model_store: model_store/ar_forecast_coarse
+  group_cols:
+    - region
+    - subregion
+    - date
+  group_id_template: "{{region}}|{{subregion}}"
+  categorical_features:
+    - region
+    - subregion
+  target_cols:
+    - NEW_AR
+    - AR_CLEARED
+  target_model_types:
+    new_ar: lgbm
+    ar_cleared: lgbm
 
 window:
   train_start: 2025-01-01

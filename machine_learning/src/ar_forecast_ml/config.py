@@ -40,6 +40,14 @@ class ForecastConfig:
     aging_columns: List[str]
     target_cols: List[str]
 
+    # Coarse-grain config (new_ar / ar_cleared at region+subregion level)
+    coarse_model_store: Path
+    coarse_group_cols: List[str]
+    coarse_group_id_template: str
+    coarse_categorical_features: List[str]
+    coarse_target_cols: List[str]
+    coarse_target_model_types: Dict[str, str]
+
 
 def _to_date(v: Any) -> date:
     """Convert to date object"""
@@ -147,7 +155,21 @@ def load_config(path: str = "configs/ar_forecast_ml.yaml") -> ForecastConfig:
     features = raw.get("features", {}) or {}
     aging_columns = raw.get("aging_columns", [])
     target_cols = raw.get("target_cols", [])
-    
+
+    # ========== Coarse config ==========
+    coarse = raw.get("coarse", {}) or {}
+    coarse_model_store = Path(coarse.get("model_store", "model_store/ar_forecast_coarse"))
+    coarse_group_cols = coarse.get("group_cols", ["region", "subregion", "date"])
+    coarse_group_id_template = coarse.get("group_id_template", "{{region}}|{{subregion}}")
+    coarse_categorical_features = coarse.get("categorical_features", ["region", "subregion"])
+    coarse_target_cols = [c.lower() for c in coarse.get("target_cols", ["new_ar", "ar_cleared"])]
+    coarse_target_model_types = coarse.get("target_model_types", {"new_ar": "lgbm", "ar_cleared": "lgbm"})
+
+    # Ensure coarse model types are also in model_params_by_type
+    for mt in set(coarse_target_model_types.values()):
+        if mt not in model_params_by_type:
+            model_params_by_type[mt] = _merge(mp_default, mp_all.get(mt, {}))
+
     # ========== Create configuration object ==========
     return ForecastConfig(
         database=snow["database"],
@@ -167,7 +189,13 @@ def load_config(path: str = "configs/ar_forecast_ml.yaml") -> ForecastConfig:
         categorical_features=categorical_features,
         features=features,
         aging_columns=aging_columns,
-        target_cols=target_cols
+        target_cols=target_cols,
+        coarse_model_store=coarse_model_store,
+        coarse_group_cols=coarse_group_cols,
+        coarse_group_id_template=coarse_group_id_template,
+        coarse_categorical_features=coarse_categorical_features,
+        coarse_target_cols=coarse_target_cols,
+        coarse_target_model_types=coarse_target_model_types,
     )
 
 
