@@ -162,17 +162,35 @@ def train_model(df: pd.DataFrame, cfg) -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
     print(f"\n📊 Train shape: {X_train.shape}, features: {len(feature_cols)}")
 
-    # ── Train one model per target ─────────────────────────────────────────
-    target_model_types = cfg.target_model_types  # e.g. {"total_lc": "rf", "new_ar": "lgbm"}
+    # ── Train one model per target with target-specific features ─────────
+    target_model_types = cfg.target_model_types
     models: Dict[str, Any] = {}
+    per_target_feature_cols: Dict[str, list] = {}
+
+    # Identify base features (non-lag, non-rolling)
+    all_lag_roll_cols = [c for c in X_train.columns if '_lag_' in c or '_roll_' in c]
+    base_feature_cols = [c for c in X_train.columns if c not in all_lag_roll_cols]
 
     for target in target_cols_lower:
+        # Select only this target's lag/rolling features
+        target_lag_roll = [c for c in all_lag_roll_cols if c.startswith(f"{target}_")]
+        target_feature_cols = base_feature_cols + target_lag_roll
+
+        X_train_target = X_train[target_feature_cols].copy()
+        per_target_feature_cols[target] = target_feature_cols
+
         mt = target_model_types.get(target, "rf")
         params = cfg.model_params_by_type.get(mt, {})
         print(f"\n🤖 Training model for '{target}' using {mt.upper()}...")
+        print(f"   Features: {len(target_feature_cols)} (base: {len(base_feature_cols)}, "
+              f"target-specific: {len(target_lag_roll)})")
+
         model = _build_model(mt, params)
-        model.fit(X_train, y_train[target])
+        model.fit(X_train_target, y_train[target])
         models[target] = model
         print(f"✅ '{target}' model trained.")
+
+    feature_metadata['per_target_feature_cols'] = per_target_feature_cols
+    feature_metadata['base_feature_cols'] = base_feature_cols
 
     return models, feature_metadata

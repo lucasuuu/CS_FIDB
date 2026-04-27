@@ -35,11 +35,12 @@ def forecast_and_write(session, models: dict, hist_df: pd.DataFrame, feature_met
     # Extract metadata
     target_encoder = feature_metadata.get('target_encoder')
     cat_features = feature_metadata.get('categorical_features', [])
-    expected_feature_cols = feature_metadata['feature_cols']
+    per_target_feature_cols = feature_metadata.get('per_target_feature_cols', {})
+    base_feature_cols = feature_metadata.get('base_feature_cols', [])
     target_cols = feature_metadata.get('target_cols', ['total_lc'])
 
     print(f"🔧 Using target encoder: {target_encoder is not None}")
-    print(f"📊 Expected features: {len(expected_feature_cols)}")
+    print(f"📊 Base features: {len(base_feature_cols)}")
     print(f"🎯 Target columns: {target_cols}")
     print(f"🤖 Per-target models: { {t: type(m).__name__ for t, m in models.items()} }")
     if cat_features:
@@ -180,12 +181,15 @@ def forecast_and_write(session, models: dict, hist_df: pd.DataFrame, feature_met
             row.update(info['encoded_cats'])
             rows.append(row)
 
-        # Batch predict per target using its own model
-        X_batch = pd.DataFrame(rows).reindex(columns=expected_feature_cols, fill_value=0).astype(float)
-        preds_by_target = {
-            target: np.expm1(models[target].predict(X_batch)).clip(min=0)
-            for target in target_cols
-        }
+        # Build base row (shared features)
+        X_batch_base = pd.DataFrame(rows)
+
+        # Predict per target using its own feature set
+        preds_by_target = {}
+        for target in target_cols:
+            target_feature_cols = per_target_feature_cols.get(target, base_feature_cols)
+            X_batch_target = X_batch_base.reindex(columns=target_feature_cols, fill_value=0).astype(float)
+            preds_by_target[target] = np.expm1(models[target].predict(X_batch_target)).clip(min=0)
 
         for i, gid in enumerate(group_ids):
             info = group_data[gid]
