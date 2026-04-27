@@ -198,7 +198,7 @@ features:
     weekofyear: true
     iso_week: true
 
-  lags: [1, 2, 3, 7, 14]
+  lags: [1, 2, 3, 7, 14, 28, 30]
   rolling_windows: [3, 7, 14]
   rolling_lag: 1
   fillna_numeric: 0

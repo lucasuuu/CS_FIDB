@@ -1,4 +1,5 @@
 import pandas as pd
+from pandas.tseries.offsets import MonthEnd
 import re
 
 def build_features(snowpark_df, cfg) -> pd.DataFrame:
@@ -62,6 +63,13 @@ def build_features(snowpark_df, cfg) -> pd.DataFrame:
         df["dayofmonth"] = df["date"].dt.day
     if time_parts.get("weekofyear", True):
         df["weekofyear"] = df["date"].dt.isocalendar().week.astype(int)
+    if time_parts.get("iso_week", False):
+        df["iso_week"] = df["date"].dt.isocalendar().week.astype(int)
+
+    # Month-end features to capture NEW_AR / AR_CLEARED monthly patterns
+    df["days_to_month_end"] = (df["date"] + MonthEnd(0) - df["date"]).dt.days
+    df["is_last_7_days"] = (df["days_to_month_end"] <= 6).astype(int)
+    df["is_first_7_days"] = (df["date"].dt.day <= 7).astype(int)
 
     # 8) Lag and rolling features for all target columns
     df = df.sort_values(["group_id", "date"]).reset_index(drop=True)

@@ -2,6 +2,7 @@
 from datetime import timedelta
 import numpy as np
 import pandas as pd
+from pandas.tseries.offsets import MonthEnd
 from common.connect import get_snowpark_session
 
 
@@ -94,7 +95,7 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
 
         hist_dict = {}
         for target in target_cols:
-            hist_dict[target] = list(g[target].tail(14)) if target in g.columns else [0] * 14
+            hist_dict[target] = list(g[target].tail(30)) if target in g.columns else [0] * 30
 
         # Aging distribution
         if has_aging_data and 'total_lc' in g.columns:
@@ -167,6 +168,9 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
                 "dayofweek": d.weekday(),
                 "dayofmonth": d.day,
                 "weekofyear": int(d.isocalendar().week),
+                "days_to_month_end": (pd.Timestamp(d) + MonthEnd(0) - pd.Timestamp(d)).days,
+                "is_last_7_days": int((pd.Timestamp(d) + MonthEnd(0) - pd.Timestamp(d)).days <= 6),
+                "is_first_7_days": int(d.day <= 7),
                 **info['static_feats'],
             }
 
@@ -177,6 +181,8 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
                 row[f"{target}_lag_3"]  = safe_idx(hist, -3)
                 row[f"{target}_lag_7"]  = safe_idx(hist, -7)
                 row[f"{target}_lag_14"] = safe_idx(hist, -14)
+                row[f"{target}_lag_28"] = safe_idx(hist, -28)
+                row[f"{target}_lag_30"] = safe_idx(hist, -30)
                 row[f"{target}_roll_3"]  = safe_mean(hist, 3)
                 row[f"{target}_roll_7"]  = safe_mean(hist, 7)
                 row[f"{target}_roll_14"] = safe_mean(hist, 14)
@@ -226,7 +232,7 @@ def forecast_and_write(session, model, hist_df: pd.DataFrame, feature_metadata, 
             # Update rolling history
             for target in target_cols:
                 info['hist_dict'][target].append(predictions.get(target, 0))
-                info['hist_dict'][target] = info['hist_dict'][target][-14:]
+                info['hist_dict'][target] = info['hist_dict'][target][-30:]
 
     # ── Build output DataFrame ─────────────────────────────────────────────
     out_df = pd.DataFrame(records)
