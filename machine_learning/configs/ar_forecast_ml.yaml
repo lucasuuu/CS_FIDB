@@ -7,11 +7,12 @@ snowflake:
   target_table: T_AR_FORECAST_REGION_NO_CITY_AR_0424
 
 run:
-  model_type: rf # lgbm OR rf
   use_saved_model: null  # null OR Date string like "2026-04-08"
   use_param_search: true
   target_encoding_smoothing: 10
   model_store: model_store/ar_forecast_ml
+  target_model_types:
+    total_lc: rf
 
 aging_columns:
   - TO_0_DAYS
@@ -23,8 +24,23 @@ aging_columns:
 
 target_cols:
   - TOTAL_LC
-  - NEW_AR
-  - AR_CLEARED
+
+coarse:
+  model_store: model_store/ar_forecast_coarse
+  group_cols:
+    - region
+    - subregion
+    - date
+  group_id_template: "{{region}}|{{subregion}}"
+  categorical_features:
+    - region
+    - subregion
+  target_cols:
+    - NEW_AR
+    - AR_CLEARED
+  target_model_types:
+    new_ar: lgbm
+    ar_cleared: lgbm
 
 window:
   train_start: 2025-01-01
